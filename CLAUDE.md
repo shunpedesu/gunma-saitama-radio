@@ -1,7 +1,7 @@
 # gunma-saitama-radio
 
 <!-- COMMON-RULES:START -->
-<!-- 自動生成（ed215c37b1ce）。手で直さず D:\game\_rules\COMMON_RULES.md を直して sync-rules.cmd を実行する -->
+<!-- 自動生成（7d1e5314eced）。手で直さず D:\game\_rules\COMMON_RULES.md を直して sync-rules.cmd を実行する -->
 
 ## 全プロジェクト共通ルール（どのAIでも必ず守る）
 
@@ -40,6 +40,15 @@ ChatGPT / Codex、Claude、Gemini、Cursor など、**どのAIが作業しても
 ### 5. 公開（本番反映）
 
 - 本番への公開・ストア申請は、**しゅんぺさんから明示的に頼まれたときだけ**行います。「直して」は「公開して」ではありません。
+- **`main` に `git push` しても公開されません**（2026-12-06 に統一）。GitHub はバックアップです。
+- Web の公開は、各プロジェクトの **`deploy.bat`**（ないときは、そのプロジェクトの AGENTS.md に書いた方法）で行います。
+  Vercel のログインはしゅんぺさんのPCにあるので、AIが公開できないときは「`deploy.bat` をダブルクリックしてください」と伝えます。
+- Vercel のプロジェクトは、原則 GitHub とつなぎません（つなぐと、どのAIの push でも本番に出てしまうため）。
+- 例外1：`gunma-monsters` は容量が大きいので GitHub とつないだままですが、本番は **`production` ブランチからだけ**作られます。
+  `main` への push は確認用URLができるだけです。公開は `deploy.bat`（公開前チェックを通してから `main` を `production` に送る）で行います。
+- 例外2：GitHub Pages の `shunpedesu.github.io` だけは、push がそのまま公開です。
+- 作業報告では「コミット済み」「push済み」「**公開済みかどうか**」を分けて書きます。公開していないのに「push すれば反映されます」と言いません。
+- 機能を足したり直したりしたら、そのプロジェクトのバージョン表記（`release.js`、`version.json`、`package.json` など）も上げます。
 - 公開したら、同じ作業の中でバージョン・公開日・Deployment ID などをプロジェクトの履歴に記録し、コミット・push します。
 
 ### 6. 名義と連絡先
