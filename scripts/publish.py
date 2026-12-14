@@ -93,6 +93,82 @@ def upload_episode(key, episode_path):
     return upload_to_blob(pathname, episode_path, "audio/mpeg")
 
 
+# 日次エピソードの音声の保持日数。これより古い回の音声は Blob から消す(feed.xmlには残す)。
+# Vercel Blob(Hobby: 1GB)が埋まらないようにするため(2026-12-14 追加)。
+# 特別編(episodes/episode_special-*.mp3)は対象外で、ずっと残す。
+RETENTION_DAYS = int(os.environ.get("EPISODE_RETENTION_DAYS", "30"))
+
+
+def list_episode_blobs():
+    """episodes/ 配下のblob一覧を返す(ページングに対応)"""
+    blobs, cursor = [], None
+    while True:
+        params = {"prefix": "episodes/", "limit": "1000"}
+        if cursor:
+            params["cursor"] = cursor
+        resp = requests.get(
+            BLOB_API_BASE,
+            headers={"Authorization": f"Bearer {BLOB_TOKEN}", "x-api-version": "7"},
+            params=params,
+            timeout=60,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        blobs.extend(data.get("blobs", []))
+        if not data.get("hasMore"):
+            return blobs
+        cursor = data.get("cursor")
+
+
+def prune_old_episodes(today):
+    """保持日数を過ぎた日次エピソードを Blob から削除する(feed.xml の item は残す)。
+    ファイル名の日付(episode_YYYYMMDD.mp3)で判定する。
+    削除に失敗しても配信自体は止めない(次回また試す)。
+    """
+    cutoff = today - datetime.timedelta(days=RETENTION_DAYS)
+    try:
+        blobs = list_episode_blobs()
+    except Exception as e:  # noqa: BLE001
+        print(f"[WARN] blob一覧の取得に失敗したため古い回の削除をスキップ: {e}")
+        return
+    old_urls = []
+    for b in blobs:
+        name = b["pathname"].rsplit("/", 1)[-1]
+        stem = name.removeprefix("episode_").removesuffix(".mp3")
+        if len(stem) != 8 or not stem.isdigit():
+            continue  # 特別編などは残す
+        try:
+            ep_date = datetime.datetime.strptime(stem, "%Y%m%d").date()
+        except ValueError:
+            continue
+        if ep_date < cutoff:
+            old_urls.append(b["url"])
+    if not old_urls:
+        print(f"[OK] {RETENTION_DAYS}日より古い回はありません")
+        return
+
+    # feed.xml の item は残す(Spotifyは音声を自前でコピー保持しているため、
+    # RSSに残しておけばSpotify上のアーカイブは消えない。2026-12-14 しゅんぺさん判断)。
+    # ※Apple Podcasts等、Vercelから直接再生するアプリでは古い回は再生不可になる。
+
+    # Blob から削除(100件ずつ)
+    for i in range(0, len(old_urls), 100):
+        resp = requests.post(
+            f"{BLOB_API_BASE}/delete",
+            headers={
+                "Authorization": f"Bearer {BLOB_TOKEN}",
+                "x-api-version": "7",
+                "content-type": "application/json",
+            },
+            data=json.dumps({"urls": old_urls[i : i + 100]}),
+            timeout=60,
+        )
+        if not resp.ok:
+            print(f"[WARN] blob削除に失敗: {resp.status_code} {resp.text[:200]}")
+            return
+    print(f"[OK] {RETENTION_DAYS}日より古い回を{len(old_urls)}件削除しました")
+
+
 def _itag(name):
     """itunes:接頭辞つきタグの完全修飾名を返す。
     ET.parse()で既存feed.xmlを読み込んだ場合、既存のitunes:*要素は
@@ -216,6 +292,7 @@ def main():
     # feed.xmlの<link>はブランドの入口として使うだけなので、audio_urlのドメインを仮利用
     tree = load_or_create_feed(channel_link=audio_url.rsplit("/", 1)[0])
     add_episode_item(tree, date_str, title, audio_url, file_size, summary)
+    prune_old_episodes(datetime.date.today())
 
     with open(FEED_PATH, "w", encoding="utf-8") as f:
         f.write(prettify(tree))

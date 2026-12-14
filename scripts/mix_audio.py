@@ -61,7 +61,10 @@ def main():
             "-i", str(outro),
             "-filter_complex", "[0:a][1:a][2:a]concat=n=3:v=0:a=1[out]",
             "-map", "[out]",
-            "-c:a", "libmp3lame", "-b:a", "128k",
+            # 話し声中心なのでモノラル64kbpsで十分(128kbpsステレオ比で約半分のサイズ)。
+            # Vercel Blob(Hobby: 1GB)の容量対策として 2026-12-14 に変更
+            "-ac", "1",
+            "-c:a", "libmp3lame", "-b:a", "64k",
             str(episode_path),
         ]
     )
